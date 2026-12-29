@@ -1,291 +1,304 @@
-# Olist Brazilian E-Commerce Analysis
+# Olist Brazilian E-Commerce Analysis & Data Warehouse
 
-A PostgreSQL project exploring the Olist Brazilian E-Commerce dataset.
-The project uses relational tables and SQL queries to analyse sales,
-customers, sellers, payments, product categories, reviews, and delivery
-performance.
+A PostgreSQL project exploring the Olist Brazilian E-Commerce dataset through relational SQL analysis and dimensional data modelling.
 
-## Project overview
+The project covers data cleaning, analytical queries, database relationships, fact and dimension tables, data reconciliation, and data-quality validation.
 
-Olist is a Brazilian online marketplace. This project uses its public
-e-commerce dataset to answer practical business questions with
-PostgreSQL.
+## 1. Project Overview
 
-**Main goals** - Understand and query a multi-table relational
-dataset. - Analyse revenue, order trends, payment methods, and delivery
-performance. - Practise joins, aggregation, subqueries, window
-functions, date/time functions, and de-duplication. - Build a foundation
-for a later data-warehouse model.
+Olist is a Brazilian online marketplace. This project uses its public e-commerce dataset to answer practical business questions and practise SQL and data engineering concepts.
 
-## Dataset
+**Main objectives:**
+- Understand and query a multi-table relational dataset.
+- Analyse revenue, orders, customers, sellers, payments, and delivery performance.
+- Practise joins, aggregations, subqueries, and window functions.
+- Identify and handle duplicate records.
+- Build a dimensional data warehouse using a star schema.
+- Validate warehouse data through reconciliation and data-quality checks.
 
--   **Name:** Brazilian E-Commerce Public Dataset by Olist
--   **Source:** [Kaggle -- Olist Brazilian
-    E-Commerce](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
--   **Database:** PostgreSQL
--   **SQL client:** DBeaver
+## 2. Dataset
 
-Download the dataset from Kaggle. The project uses nine CSV files
-corresponding to the nine tables below.
+- **Dataset:** Brazilian E-Commerce Public Dataset by Olist
+- **Source:** [Kaggle – Olist Brazilian E-Commerce](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+- **Database:** PostgreSQL
+- **SQL Client:** DBeaver
 
-## Database tables
+The dataset contains nine CSV files corresponding to the source tables below.
 
-  ----------------------------------------------------------------------------------
-  Table                    Purpose                 Important columns
-  ------------------------ ----------------------- ---------------------------------
-  `customers`              Customer information    `customer_id`,
-                                                   `customer_unique_id`,
-                                                   `customer_city`, `customer_state`
+## 3. Source Database Tables
 
-  `geolocation`            ZIP-code location       `geolocation_zip_code_prefix`,
-                           information             `geolocation_lat`,
-                                                   `geolocation_lng`
+| Table | Purpose |
+|---|---|
+| `customers` | Customer information |
+| `geolocation` | ZIP-code location information |
+| `order_items` | Products included in each order |
+| `order_payments` | Payment details |
+| `order_reviews` | Customer reviews |
+| `orders` | Order and delivery information |
+| `products` | Product attributes |
+| `sellers` | Seller information |
+| `category_translation` | Portuguese-to-English category names |
 
-  `order_items`            Products included in    `order_id`, `order_item_id`,
-                           each order              `product_id`, `seller_id`,
-                                                   `price`, `freight_value`
+### Important relationships
 
-  `order_payments`         Payment details for     `order_id`, `payment_sequential`,
-                           orders                  `payment_type`, `payment_value`
+- `customers.customer_id` → `orders.customer_id`
+- `orders.order_id` → `order_items.order_id`
+- `orders.order_id` → `order_payments.order_id`
+- `orders.order_id` → `order_reviews.order_id`
+- `products.product_id` → `order_items.product_id`
+- `sellers.seller_id` → `order_items.seller_id`
+- `products.product_category_name` → `category_translation.product_category_name`
 
-  `order_reviews`          Customer reviews        `review_id`, `order_id`,
-                                                   `review_score`,
-                                                   `review_creation_date`
+## 4. SQL Analysis
 
-  `orders`                 Order and delivery      `order_id`, `customer_id`,
-                           information             `order_status`,
-                                                   `order_purchase_timestamp`
+The relational database is used to answer business questions such as:
 
-  `products`               Product attributes      `product_id`,
-                                                   `product_category_name`,
-                                                   dimensions and weight
+1. Top product categories by revenue.
+2. Monthly order trends.
+3. Average delivery time.
+4. Late-delivery percentage.
+5. Payment-type distribution.
+6. Repeat-customer percentage.
+7. Top sellers by revenue.
+8. Review-score distribution.
+9. Cancelled-order percentage.
+10. Average order basket value.
+11. Seller revenue ranking within each state.
+12. Top three products per category.
+13. Latest review per order.
+14. Monthly revenue and month-over-month growth.
+15. Three-month moving average of orders.
+16. Running revenue total per seller.
+17. Customers whose second order occurred within 30 days of their first.
 
-  `sellers`                Seller information      `seller_id`, `seller_city`,
-                                                   `seller_state`
+## 5. Data Cleaning and Duplicate Handling
 
-  `category_translation`   Portuguese-to-English   `product_category_name`,
-                           category names          `product_category_name_english`
-  ----------------------------------------------------------------------------------
+During warehouse preparation, duplicate records were identified in the source `order_items` table.
 
-## Relationships
+### Duplicate investigation
 
-The main relationships used in the analytical queries are:
+| Metric | Records |
+|---|---:|
+| Raw rows | 225,300 |
+| Distinct order-item combinations | 112,650 |
+| Duplicate rows beyond distinct combinations | 112,650 |
 
--   `customers.customer_id` → `orders.customer_id`
--   `orders.order_id` → `order_items.order_id`
--   `orders.order_id` → `order_payments.order_id`
--   `orders.order_id` → `order_reviews.order_id`
--   `products.product_id` → `order_items.product_id`
--   `sellers.seller_id` → `order_items.seller_id`
--   `products.product_category_name` →
-    `category_translation.product_category_name`
+The natural key for an order item is `(order_id, order_item_id)`.
 
-`geolocation` is matched using ZIP-code prefixes. It is not a simple
-one-row-per-ZIP lookup: the source contains repeated ZIP-code prefixes
-and duplicate-looking location records.
+### Creating a clean source view
 
-### Grain and key notes
+A clean view was created using `SELECT DISTINCT`:
 
--   `orders`: one row per order.
--   `order_items`: one row per item within an order. The natural key is
-    typically (`order_id`, `order_item_id`).
--   `order_payments`: one row per payment sequence within an order. The
-    natural key is typically (`order_id`, `payment_sequential`).
--   `order_reviews`: an order can have more than one review record in
-    the source, so do not assume `order_id` is unique here.
--   `geolocation`: multiple records can exist for a ZIP-code prefix.
+```sql
+CREATE OR REPLACE VIEW public.v_order_items_clean AS
+SELECT DISTINCT
+    order_id,
+    order_item_id,
+    product_id,
+    seller_id,
+    price,
+    freight_value
+FROM public.order_items;
+```
 
-The SQL pasted for this project defines the table columns. Before
-treating the database as a production-quality relational model, add and
-validate primary keys, foreign keys, `NOT NULL`, `UNIQUE`, and `CHECK`
-constraints where the source data supports them. Do not add a uniqueness
-constraint to `order_reviews.order_id` or
-`geolocation.geolocation_zip_code_prefix` without first changing the
-data model.
+This view provides deduplicated order-item records for loading into the warehouse.
 
-## Project structure
+## 6. Data Warehouse Design
 
-A suggested repository layout:
+A separate PostgreSQL schema named `dw` was created for the dimensional model.
 
-``` text
-p1_olist/
+The warehouse follows a **Star Schema** design.
+
+### What is a Star Schema?
+
+A star schema is a data warehouse modelling approach in which a central fact table connects to multiple dimension tables.
+
+- **Fact table:** Stores measurable business events and numeric values.
+- **Dimension tables:** Store descriptive information used to analyse facts.
+
+### Warehouse tables
+
+**Dimension tables**
+
+| Table | Purpose |
+|---|---|
+| `dw.dim_customer` | Customer details |
+| `dw.dim_product` | Product and category details |
+| `dw.dim_seller` | Seller details |
+| `dw.dim_date` | Calendar attributes |
+
+**Fact table**
+
+| Table | Purpose |
+|---|---|
+| `dw.fact_order_items` | Stores order-item transactions and measures |
+
+### Fact table grain
+
+The grain of `dw.fact_order_items` is:
+
+**One row per order item (`order_id`, `order_item_id`).**
+
+Important measures include:
+- `price`
+- `freight_value`
+
+The fact table connects to customer, product, seller, and date dimensions using their respective keys.
+
+### Surrogate keys
+
+Dimension tables use generated surrogate keys such as:
+- `customer_key`
+- `product_key`
+- `seller_key`
+- `date_key`
+
+These provide warehouse-specific identifiers instead of relying only on source-system IDs.
+
+### Seller dimension and SCD Type 2 preparation
+
+The seller dimension includes:
+- `start_date`
+- `end_date`
+- `is_current`
+
+These columns provide the structure needed to support Slowly Changing Dimension Type 2 (SCD Type 2), which preserves historical versions of dimension records.
+
+Historical versioning has not yet been fully implemented.
+
+## 7. Data Loading and Reconciliation
+
+Data was loaded from source tables into the warehouse dimensions and fact table.
+
+Duplicate loading was handled using PostgreSQL's `ON CONFLICT` clause.
+
+Example:
+
+```sql
+ON CONFLICT (order_id, order_item_id)
+DO NOTHING;
+```
+
+This prevents an already-loaded order item from being inserted again.
+
+### Reconciliation
+
+Reconciliation was performed to compare source order-item records with the warehouse fact table.
+
+The comparison included:
+- Matching order-item records.
+- Total item price.
+- Total freight value.
+- Row-level price differences.
+- Row-level freight differences.
+
+For the 112,650 matched records, the rounded totals were:
+
+| Metric | Source | Warehouse |
+|---|---:|---:|
+| Item price | 13,591,643.70 | 13,591,643.70 |
+| Freight value | 2,251,909.54 | 2,251,909.54 |
+
+**Difference: 0.00** for both measures.
+
+The comparison used values rounded to two decimal places to avoid floating-point precision differences.
+
+## 8. Data Quality Checks
+
+The following checks were performed on the warehouse fact table.
+
+| Check | Result |
+|---|---:|
+| Missing dimension foreign keys | 0 |
+| Duplicate fact records | 0 |
+| Negative price or freight values | 0 |
+| NULL important fact columns | 0 |
+| Invalid dimension references | 0 |
+
+All five checks returned zero problematic records.
+
+These checks validate the tested conditions; additional checks may be required before treating the warehouse as production-ready.
+
+## 9. SQL Concepts Learned
+
+### SQL fundamentals
+- `SELECT`, `WHERE`, `ORDER BY`
+- `GROUP BY` and `HAVING`
+- Aggregate functions
+- `JOIN` and `LEFT JOIN`
+- Subqueries
+- `CASE`
+
+### Intermediate SQL
+- Window functions: `ROW_NUMBER()`, `RANK()`, `DENSE_RANK()`
+- `LAG()` and `LEAD()`
+- Running totals and moving averages
+- Date/time functions: `DATE_TRUNC()`, `EXTRACT()`, `INTERVAL`
+- Duplicate detection and de-duplication
+- `ON CONFLICT` for handling duplicate inserts
+
+### Data Engineering concepts
+- OLTP vs OLAP
+- Data warehouse fundamentals
+- Star schema
+- Fact tables and dimension tables
+- Fact table grain
+- Natural keys vs surrogate keys
+- Dimension loading and fact loading
+- Data reconciliation
+- Data quality checks
+- Slowly Changing Dimensions (SCD Type 2)
+- PostgreSQL schemas and views
+
+## 10. Project Structure
+
+```text
+p1.onlist/
 ├── README.md
-├── schema.sql
-├── load.sql
-├── er_diagram.png
-└── queries/
-    └── olist_analysis.sql
+├── sql/
+│   └── olist/
+│       ├── schema.sql
+│       ├── analytical_queries.sql
+│       └── cleaning.sql
+└── projects/
+    └── data_warehouse/
+        ├── dimensional_schema.sql
+        ├── fact_table.sql
+        ├── dw.sql. (inserting data in tables)
+        └── reconcile.sql (data quality checks)
 ```
 
-Keep the table-creation statements in `schema.sql` and the analytical
-`SELECT` statements in a separate file such as
-`queries/olist_analysis.sql`. Put CSV import commands in `load.sql` if
-you create a repeatable loading script.
+### File descriptions
 
-## Setup and execution
+| File | Description |
+|---|---|
+| `README.md` | Project documentation |
+| `schema.sql` | Source database table definitions |
+| `analytical_queries.sql` | Business analysis SQL queries |
+| `cleaning.sql` | Data cleaning and duplicate handling |
+| `dimensions.sql` | Warehouse dimension table definitions |
+| `fact_table.sql` | Warehouse fact table definition |
+| `dw.sql` | Dimension and fact table loading queries |
+| `reconcile.sql` | Reconciliation and data quality validation |
 
-### 1. Create a PostgreSQL database
+## 11. Future Improvements
 
-Create a database in PostgreSQL, for example:
+- Complete and document a monthly revenue materialized view.
+- Make the warehouse loading process repeatable.
+- Implement and test SCD Type 2 historical updates.
+- Add an ER diagram for the warehouse.
+- Add indexes where query performance justifies them.
+- Use `EXPLAIN ANALYZE` to study query performance.
+- Automate the pipeline using Python.
+- Explore workflow orchestration tools such as Apache Airflow.
 
-``` sql
-CREATE DATABASE olist;
-```
+## 12. References
 
-Connect DBeaver to that database and open a SQL editor.
+- [Olist Brazilian E-Commerce Dataset – Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+- [PostgreSQL Documentation – Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html)
+- [PostgreSQL Documentation – COPY](https://www.postgresql.org/docs/current/sql-copy.html)
+- [PostgreSQL Documentation – Date/Time Functions](https://www.postgresql.org/docs/current/functions-datetime.html)
 
-### 2. Create the tables
+---
 
-Run the `CREATE TABLE` statements for all nine tables from `schema.sql`.
-
-If you are using a dedicated schema, create it first and set the search
-path:
-
-``` sql
-CREATE SCHEMA IF NOT EXISTS oltp;
-SET search_path TO oltp;
-```
-
-Use the same schema consistently in the table-creation, loading, and
-analysis scripts.
-
-### 3. Load the CSV files
-
-Import each matching Kaggle CSV into its table. In DBeaver, you can use
-the table's **Import Data** option and select the corresponding CSV
-file.
-
-Alternatively, PostgreSQL's `\copy` command can load a local CSV when
-using `psql`. Example:
-
-``` sql
-\copy customers FROM '/absolute/path/olist_customers_dataset.csv' WITH (FORMAT csv, HEADER true);
-```
-
-Repeat for the other eight CSV files, changing the table and file names.
-The path must be replaced with the actual path on your computer. `\copy`
-is a `psql` command, not a normal SQL statement to run in every DBeaver
-SQL editor.
-
-Load parent tables before dependent tables if you have already added
-foreign-key constraints. If you load into unconstrained staging tables
-first, validate the relationships before adding constraints.
-
-### 4. Run the analysis queries
-
-Run the queries from `queries/olist_analysis.sql` after the data has
-been imported.
-
-The supplied SQL includes queries for: - Top product categories by
-revenue - Orders per month - Average delivery time - Late-delivery
-percentage - Payment-type distribution - Repeat-customer percentage -
-Top sellers by revenue - Review-score distribution - Cancelled-order
-percentage - Average order basket value - Seller revenue ranking within
-each state - Top three products per category - Latest review per order -
-Monthly revenue and month-over-month growth - Three-month moving average
-of orders - Running revenue total per seller - Customers whose second
-order occurred within 30 days of their first - Orders by weekday and
-delivery-time buckets - Customers with no recent orders - Duplicate
-geolocation checks and de-duplication
-
-## Data cleaning and validation
-
-The source data needs checks before it is used for analysis.
-
-1.  **Geolocation duplicates:** inspect repeated records using all
-    location columns. Decide and document whether exact duplicate rows
-    should be removed. Do not collapse different coordinates just
-    because they share a ZIP-code prefix.
-2.  **Order reviews:** inspect multiple review records for the same
-    order. For queries requiring one review per order, define a rule
-    such as keeping the latest review.
-3.  **Timestamps:** confirm date columns are stored as `TIMESTAMP`. When
-    importing CSVs, convert empty strings to `NULL` rather than
-    attempting to cast an empty string to a timestamp.
-4.  **Foreign keys:** check for orphaned customer, order, product, and
-    seller IDs before enforcing foreign-key constraints.
-5.  **Row counts:** record the number of rows loaded into each table and
-    compare them with the source CSV row counts.
-
-Useful validation queries:
-
-``` sql
--- Row count for each table
-SELECT 'customers' AS table_name, COUNT(*) FROM customers
-UNION ALL
-SELECT 'geolocation', COUNT(*) FROM geolocation
-UNION ALL
-SELECT 'order_items', COUNT(*) FROM order_items
-UNION ALL
-SELECT 'order_payments', COUNT(*) FROM order_payments
-UNION ALL
-SELECT 'order_reviews', COUNT(*) FROM order_reviews
-UNION ALL
-SELECT 'orders', COUNT(*) FROM orders
-UNION ALL
-SELECT 'products', COUNT(*) FROM products
-UNION ALL
-SELECT 'sellers', COUNT(*) FROM sellers
-UNION ALL
-SELECT 'category_translation', COUNT(*) FROM category_translation;
-```
-
-``` sql
--- Orders whose customer_id does not exist in customers
-SELECT o.customer_id
-FROM orders o
-LEFT JOIN customers c
-    ON o.customer_id = c.customer_id
-WHERE c.customer_id IS NULL;
-```
-
-Record actual row counts and validation outcomes here after running the
-project. No row counts or query-result values are claimed in this README
-because they were not included with the supplied SQL.
-
-## SQL concepts practised
-
--   `JOIN` and `LEFT JOIN`
--   `GROUP BY`, aggregate functions, and `HAVING`
--   Subqueries
--   `CASE`
--   Date/time functions such as `DATE_TRUNC`, `EXTRACT`, and `INTERVAL`
--   Window functions: `ROW_NUMBER`, `RANK`, `DENSE_RANK`, and `LAG`
--   Running totals and moving averages
--   Anti-joins
--   Duplicate detection and de-duplication
-
-## Current scope and next steps
-
-The supplied SQL covers the nine source tables and analytical queries.
-The following are useful next milestones for a fuller data-engineering
-portfolio project:
-
--   Add and test relational constraints in `schema.sql`.
--   Make the CSV load process repeatable in `load.sql`.
--   Save an ER diagram with table relationships and cardinalities.
--   Document the cleaning rules and actual row counts.
--   Build a dimensional model in a separate `dw` schema, including a
-    fact table at a clearly stated grain and customer, product, seller,
-    and date dimensions.
--   Add reconciliation checks between the source tables and the
-    warehouse.
--   Use `EXPLAIN ANALYZE` to compare query performance before and after
-    adding justified indexes.
-
-## References
-
--   [Olist Brazilian E-Commerce dataset --
-    Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
--   [PostgreSQL --
-    Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html)
--   [PostgreSQL --
-    COPY](https://www.postgresql.org/docs/current/sql-copy.html)
--   [PostgreSQL -- Date/Time
-    Functions](https://www.postgresql.org/docs/current/functions-datetime.html)
-
-------------------------------------------------------------------------
-
-**Project status:** Initial relational tables and analytical SQL queries
-are supplied. Update this README as the schema constraints, CSV loading
-process, ER diagram, and validation results are completed.
+**Project status:** Relational SQL analysis and initial dimensional warehouse development completed. Fact-table reconciliation and five data-quality checks have passed. Further work includes the monthly revenue view, repeatable loading, historical dimension handling, and performance optimisation.
