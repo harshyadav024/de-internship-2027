@@ -70,7 +70,8 @@ Columns:
 
 ## 6. Schema Diagram
 
-[Insert star schema diagram here]
+<img width="1764" height="716" alt="image" src="https://github.com/user-attachments/assets/15dab3fe-0353-42cd-a617-cc97cebb81ca" />
+
 
 ## 7. Grain Explanation
 One row represents one order item.
